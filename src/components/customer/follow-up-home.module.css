@@ -1,0 +1,65 @@
+.workspace { gap: 20px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
+.section { overflow: hidden; }
+.count {
+  min-width: 28px;
+  margin-left: auto;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.list { padding: 0 12px; }
+.list > li + li { border-top: 1px solid var(--line); }
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+  padding: 14px 8px;
+  min-height: 76px;
+  border-radius: 6px;
+  transition: background .17s;
+}
+.row:hover { background: #f3f6ee; }
+.row:focus-visible { outline-offset: -2px; }
+.customerLabel { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
+.customerLabel small { color: var(--muted); }
+.customerLabel .mock { font-size: 10px; }
+.customer p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.when { display: grid; justify-items: end; gap: 2px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.when time { color: var(--ink); font-weight: 640; }
+.overdue { color: var(--danger); }
+.priority { color: var(--accent-dark); }
+.chevron { color: var(--faint); transition: transform .17s; }
+.row:hover .chevron { transform: translateX(2px); }
+.empty { display: grid; min-height: 110px; place-content: center; padding: 18px; color: var(--muted); }
+.footer { display: flex; justify-content: center; border-top: 1px solid var(--line); padding: 5px 11px; }
+
+@media (max-width: 1050px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 520px) {
+  .workspace { gap: 12px; }
+  .grid { gap: 12px; }
+  .workspace :global(.customer-heading) { align-items: flex-start; flex-direction: column; gap: 9px; }
+  .row { gap: 7px; }
+  .customerLabel { align-items: start; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row, .chevron { transition: none; }
+}

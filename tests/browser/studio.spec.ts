@@ -29,7 +29,7 @@ test("从真实浏览器上传、生成、编辑、重生成、筛选并删除",
   const unexpectedErrors: string[] = [];
   page.on("pageerror", (error) => unexpectedErrors.push(error.message));
 
-  await page.goto("/");
+  await page.goto("/studio");
   await expect(page).toHaveURL(/\/studio$/);
   await expect(page.getByRole("heading", { name: "内容创作工作台" })).toBeVisible();
   await expect(page.getByText("Mock 演示模式")).toBeVisible();

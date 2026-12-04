@@ -112,8 +112,8 @@ function TimelineView({ id, readOnly, added }: { id: string; readOnly: boolean; 
   </section>;
 }
 
-export function CustomerDetailView({ id, readOnly }: { id: string; readOnly: boolean }) {
-  const resource = useCustomerData<Detail>(`/api/customers/${id}`);
+export function CustomerDetailView({ id, insightId, readOnly }: { id: string; insightId?: string; readOnly: boolean }) {
+  const resource = useCustomerData<Detail>(`/api/customers/${id}${insightId ? `?${new URLSearchParams({ insight: insightId })}` : ""}`);
   const tasks = useCustomerData<TaskList>(`/api/follow-up-tasks?customerId=${id}`);
   const [edit, setEdit] = useState(false);
   const [archive, setArchive] = useState(false);
@@ -122,10 +122,11 @@ export function CustomerDetailView({ id, readOnly }: { id: string; readOnly: boo
   const [error, setError] = useState("");
   const detail = resource.data;
   const proposed = tasks.data?.some(({ task, contactBlocked }) => task.status === "proposed" && !contactBlocked);
-  const loadedId = detail?.customer.id;
+  const loadedId = detail?.insight?.id ?? detail?.customer.id;
   useEffect(() => {
-    if (loadedId && window.location.hash === "#customer-tasks") {
-      document.getElementById("customer-tasks")?.scrollIntoView();
+    const section = window.location.hash.slice(1);
+    if (loadedId && ["customer-tasks", "analysis"].includes(section)) {
+      document.getElementById(section)?.scrollIntoView();
     }
   }, [loadedId]);
 
@@ -162,7 +163,7 @@ export function CustomerDetailView({ id, readOnly }: { id: string; readOnly: boo
       </header>
       <div className="customer-detail-grid">
         <div className="customer-stack">
-          <section className="panel customer-section" aria-label="AI 客户分析">
+          <section id="analysis" className="panel customer-section" aria-label="AI 客户分析">
             <div className="panel-heading"><span className="panel-icon"><Sparkles size={18} /></span><h2>AI 客户分析</h2>
               {detail.insight && <span className="customer-muted heading-action">{detail.insight.provider === "mock" ? "Mock" : detail.insight.model} · {displayTime(detail.insight.createdAt)}</span>}
             </div>
@@ -178,7 +179,8 @@ export function CustomerDetailView({ id, readOnly }: { id: string; readOnly: boo
               <div><dt>手机</dt><dd>{detail.customer.phone || "—"}</dd></div>
               <div><dt>邮箱</dt><dd>{detail.customer.email || "—"}</dd></div>
               <div><dt>客户来源</dt><dd>{sourceLabel(detail.customer.source)}</dd></div>
-              <div><dt>最近客户回复</dt><dd>{displayTime(detail.customer.lastCustomerMessageAt)}</dd></div>
+              <div><dt>已记录的最近客户回复</dt><dd>{displayTime(detail.customer.lastCustomerMessageAt)}</dd></div>
+              {detail.selectedRange && <div><dt>选取聊天覆盖范围</dt><dd>{displayTime(detail.selectedRange.firstAt)} — {displayTime(detail.selectedRange.lastAt)}</dd></div>}
               <div><dt>最后有效互动</dt><dd>{displayTime(detail.customer.lastMeaningfulInteractionAt)}</dd></div>
               {detail.externalIds.map((identity) => <div key={identity.id}><dt>{sourceLabel(identity.source)} ID</dt><dd>{identity.externalId}</dd></div>)}
               {detail.customer.notes && <div className="customer-profile-note"><dt>备注</dt><dd>{detail.customer.notes}</dd></div>}

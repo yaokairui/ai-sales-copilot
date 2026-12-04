@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, BookOpen, ChevronRight, Clock3, FileUp, History, ListTodo, Settings2, Sparkles, Users } from "lucide-react";
+import { ArrowUpRight, BookOpen, ChevronRight, Clock3, FileUp, History, House, Inbox, ListTodo, Settings2, Sparkles, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -12,13 +12,24 @@ const contentPages = [
   { href: "/history", label: "历史记录", icon: History },
   { href: "/settings", label: "模型设置", icon: Settings2 },
 ];
+const followUpPages = [
+  { href: "/", label: "跟进首页", icon: House },
+  { href: "/inbox", label: "聊天收件箱", icon: Inbox },
+  { href: "/follow-ups", label: "跟进任务", icon: ListTodo },
+];
 const customerPages = [
   { href: "/customers", label: "客户管理", icon: Users },
-  { href: "/follow-ups", label: "跟进任务", icon: ListTodo },
   { href: "/dormant", label: "沉睡客户", icon: Clock3 },
   { href: "/imports", label: "数据导入", icon: FileUp },
 ];
-const pages = [...contentPages, ...customerPages];
+const pageGroups = [followUpPages, customerPages, contentPages];
+type NavPage = (typeof pageGroups)[number][number];
+
+function NavLink({ page, active }: { page: NavPage; active: boolean }) {
+  const { href, label, icon: Icon } = page;
+  return <Link href={href} className={active ? "nav-link active" : "nav-link"}
+    aria-current={active ? "page" : undefined}><Icon size={18} strokeWidth={1.7} />{label}</Link>;
+}
 
 export function BrandMark() {
   return (
@@ -40,7 +51,10 @@ export function ModeBadge({ mode, demo = false }: { mode?: AiConfig["mode"]; dem
 export function Shell({ children, demo = false }: { children: ReactNode; demo?: boolean }) {
   const pathname = usePathname();
   const [mode, setMode] = useState<AiConfig["mode"]>();
-  const active = pages.find((page) => pathname.startsWith(page.href)) ?? pages[0];
+  const active = pageGroups.flat().find(({ href }) => pathname === href || href !== "/" && pathname.startsWith(href + "/"))
+    ?? followUpPages[0];
+  const section = pageGroups.find((group) => group.some(({ href }) => href === active.href)) ?? followUpPages;
+  const subnav = [section, ...pageGroups.filter((group) => section !== group)].flatMap((group) => group.slice(1));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -52,14 +66,19 @@ export function Shell({ children, demo = false }: { children: ReactNode; demo?: 
     <div className="app-shell">
       <a className="skip-link" href="#main-content">跳到主要内容</a>
       <aside className="sidebar">
-        <Link href="/studio" className="brand"><BrandMark /><span>AI Sales Copilot<small>销售工作台</small></span></Link>
+        <Link href="/" className="brand"><BrandMark /><span>AI Sales Copilot<small>销售工作台</small></span></Link>
         <nav aria-label="主导航" className="app-nav">
-          {[contentPages, customerPages].map((group, index) => <div className="nav-group" key={index}>
-            {group.map(({ href, icon: Icon, label }) => (
-              <Link key={href} href={href} className={active.href === href ? "nav-link active" : "nav-link"}
-                aria-current={active.href === href ? "page" : undefined}><Icon size={18} strokeWidth={1.7} />{label}</Link>
-            ))}
+          {pageGroups.map((group) => <div className="nav-group" key={group[0].href}>
+            {group.map((page) => <NavLink key={page.href} page={page} active={page.href === active.href} />)}
           </div>)}
+        </nav>
+        <nav aria-label="主导航" className="mobile-nav">
+          <div className="nav-group">
+            {pageGroups.map(([page]) => <NavLink key={page.href} page={page} active={page.href === section[0].href} />)}
+          </div>
+          <div key={section[0].href} className="nav-group mobile-subnav">
+            {subnav.map((page) => <NavLink key={page.href} page={page} active={page.href === active.href} />)}
+          </div>
         </nav>
         <Link className="sidebar-footer" href="/settings">
           <BookOpen size={16} strokeWidth={1.65} /> 模型配置指南 <ArrowUpRight size={14} />

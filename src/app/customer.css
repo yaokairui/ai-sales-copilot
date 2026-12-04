@@ -1,5 +1,6 @@
 .nav-group { display: grid; gap: 5px; }
 .nav-group + .nav-group { margin-top: 9px; padding-top: 13px; border-top: 1px solid var(--line-dark); }
+.mobile-nav { display: none; }
 
 .customer-workspace { max-width: 1200px; margin-inline: auto; }
 .customer-stack { display: grid; gap: 17px; align-content: start; min-width: 0; }
@@ -187,11 +188,13 @@ a.customer-stat:hover { background: var(--accent-soft); }
 }
 @media (max-width: 820px) {
   .sidebar { padding-top: 11px; }
-  .app-nav { grid-template-columns: minmax(0,1fr); gap: 3px; margin-top: 6px; padding-bottom: 4px; }
+  .app-nav { display: none; }
+  .mobile-nav { display: grid; gap: 3px; margin-top: 6px; padding-bottom: 4px; }
   .main-wrap { padding-top: 12px; }
   .nav-group { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 3px; }
-  .nav-group + .nav-group { grid-template-columns: repeat(4,minmax(0,1fr)); padding-top: 2px; margin-top: 0; }
+  .nav-group + .mobile-subnav { display: flex; overflow-x: auto; scrollbar-width: thin; padding-top: 2px; margin-top: 0; }
   .nav-group .nav-link { padding-inline: 2px; min-height: 33px; }
+  .mobile-subnav .nav-link { flex: 0 0 auto; padding-inline: 7px; }
   .customer-stack { gap: 12px; }
   .customer-heading { min-height: 42px; }
 }
