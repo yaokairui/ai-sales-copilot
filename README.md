@@ -129,6 +129,8 @@ ORDER BY created_at DESC;
 
 ## API
 
+批量分析的请求示例、处理状态及重试方式见[聊天收件箱与跟进首页接口](docs/customer-chat-api.md)。
+
 | 请求 | 行为 |
 | --- | --- |
 | `GET /api/customers`、`POST /api/customers` | 查询客户及意向、创建客户。 |
@@ -136,6 +138,9 @@ ORDER BY created_at DESC;
 | `GET /api/customers/[id]/messages`、`POST /api/customers/[id]/messages` | 用 `before` 翻页读取时间线、添加沟通。 |
 | `POST /api/customers/[id]/analyze` | 明确同意后生成跟进或唤醒分析。 |
 | `GET /api/customers/dormant` | 返回沉睡名单与缺少互动数据的客户。 |
+| `GET /api/inbox`、`POST /api/inbox` | 读取收件箱，或暂存一段客户聊天。 |
+| `POST /api/inbox/confirm` | 批量确认归属及分析范围，交给后台处理。 |
+| `POST /api/inbox/[id]`、`DELETE /api/inbox/[id]` | 重试分析失败的记录，或移除待确认的记录。 |
 | `GET /api/imports`、`GET /api/imports/[id]` | 列出近期批次、读取批次详情。 |
 | `POST /api/imports/preview` | 上传文件解析，或用 JSON 更新字段映射和行决策。 |
 | `POST /api/imports/[id]/commit` | 用最新预览凭证确认批量写入。 |
