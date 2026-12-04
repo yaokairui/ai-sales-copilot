@@ -5,6 +5,7 @@ export const inboxSources = ["wechat", "wecom"] as const;
 export type InboxSource = typeof inboxSources[number];
 export type InboxLine = { sender: string; occurredAt: string; body: string };
 export const inboxFileLimit = 512 * 1024;
+export const inboxChatName = z.string().trim().max(100).optional();
 export const inboxSourceLabels = { wechat: "个人微信", wecom: "企业微信" } as const;
 export const inboxChatSource = (source: InboxSource) => `selected-${source}`;
 
@@ -14,7 +15,7 @@ const target = z.discriminatedUnion("action", [
 ]);
 export const inboxUpload = z.strictObject({
   source: z.enum(inboxSources),
-  name: z.string().trim().max(100).optional(),
+  name: inboxChatName,
   transcript: z.string().min(1, "请粘贴要分析的聊天。").max(32_000),
 });
 export const inboxConfirm = z.strictObject({

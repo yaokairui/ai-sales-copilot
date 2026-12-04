@@ -86,7 +86,7 @@ function parseBridge(source: string): { name: string | null; rows: RawRow[] } {
   return { name, rows };
 }
 
-export function parseInboxTranscript(text: string, filename?: string): InboxTranscript {
+export function parseInboxTranscript(text: string, filename?: string, attachmentPaths?: ReadonlySet<string>): InboxTranscript {
   if (Buffer.byteLength(text, "utf8") > maxImportBytes) throw new AppError(413, "INBOX_FILE_SIZE", "请选择 4 MB 以内的聊天文件。");
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(text)) throw malformed("无法读取聊天文本，请使用 UTF-8 编码的文本文件。");
   const source = text.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n").trim();
@@ -114,7 +114,7 @@ export function parseInboxTranscript(text: string, filename?: string): InboxTran
       throw malformed(`第 ${index + 1} 条聊天的时间、发言人或消息长度无效。`);
     }
     if (sender !== "系统消息") participants.add(sender);
-    if (!body || sender === "系统消息" || mediaMarker.test(body)) {
+    if (!body || sender === "系统消息" || mediaMarker.test(body) || attachmentPaths?.has(body.normalize("NFC"))) {
       skippedCount++;
       return [];
     }

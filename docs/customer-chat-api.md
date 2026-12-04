@@ -19,9 +19,11 @@
 | 请求类型 | 字段与限制 |
 | --- | --- |
 | `application/json` | `source` 和 `transcript` 必填。`transcript` 最多 32,000 字符，可附 `name` 作为客户名称提示，最多 100 字符。 |
-| `multipart/form-data` | `source` 和一个 `file` 必填。文件为 UTF-8 的 `.txt`、`.md` 或 `.csv`，最大 512 KiB。 |
+| `multipart/form-data` | `source` 和一个 `file` 必填。可选 `name` 最多 100 字符。支持微信分享 ZIP，最大 32 MiB；UTF-8 的 `.txt`、`.md` 和 `.csv` 最大 512 KiB。 |
 
 文本支持微信流生成的 Markdown、微信聊天归档中解出的 TXT、有时间与发言人标记的逐行文字，以及包含 `时间,发送人,内容` 三列表头的 CSV。每份最多 1,000 条，单条正文最多 5,000 字符。可识别的非文字占位会跳过。缺少可解析的时间或发言人、没有可分析文字、识别出超过两位发言人时会拒绝该份输入。
+
+微信分享 ZIP 须包含唯一的 `聊天记录.txt`，解压后最大 512 KiB。服务端核对归档条目以识别附件路径，在本机内存中读取正文。无法识别的压缩包或多个正文会被拒绝。
 
 ```bash
 curl -sS 'http://127.0.0.1:3000/api/inbox' \
@@ -107,7 +109,7 @@ curl -sS 'http://127.0.0.1:3000/api/inbox' \
 | 404 | `INBOX_NOT_FOUND`、`INSIGHT_NOT_FOUND` | 刷新收件箱或重新核对客户、任务与分析 ID。 |
 | 409 | `INBOX_FULL`、`INBOX_ALREADY_CONFIRMED`、`INBOX_NOT_FAILED`、`TASK_CHANGED` | 先处理已有记录，或刷新后根据最新状态操作。 |
 | 413 | `CHAT_FILE_SIZE`、`REQUEST_TOO_LARGE` | 缩小文件或分段提交。 |
-| 422 | `INBOX_TRANSCRIPT_INVALID`、`INBOX_GROUP_CHAT`、`INBOX_TOO_MANY_MESSAGES` | 核对原文格式、单聊范围及条数。 |
+| 422 | `INBOX_ARCHIVE_INVALID`、`INBOX_TRANSCRIPT_INVALID`、`INBOX_GROUP_CHAT`、`INBOX_TOO_MANY_MESSAGES` | 核对 ZIP、原文格式、单聊范围及条数。 |
 
 ## 下一阶段的接口
 

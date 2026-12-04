@@ -191,10 +191,10 @@ export function ChatInbox({ readOnly }: { readOnly: boolean }) {
           {inputMode === "file" ? <div className={styles.drop} onDragOver={(event) => event.preventDefault()}
             onDrop={(event) => { event.preventDefault(); void upload(Array.from(event.dataTransfer.files)); }}>
             <FileUp size={23} aria-hidden="true" />
-            <label className={styles.pick}><input aria-label="选择聊天文件" type="file" accept=".txt,.md,.csv" multiple disabled={busy}
+            <label className={styles.pick}><input aria-label="选择聊天文件" type="file" accept=".zip,.txt,.md,.csv" multiple disabled={busy}
               onChange={(event) => { void upload(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
               <span>{busy ? "正在处理…" : "选择或拖入聊天文件"}</span></label>
-            <p>每份对应一位客户的单聊。支持微信流 Markdown、聊天 TXT、三列 CSV。</p>
+            <p>每份对应一位客户的单聊。支持微信分享 ZIP、微信流 Markdown、聊天 TXT、三列 CSV。</p>
           </div> : <form className={styles.paste} onSubmit={paste}>
             <Field label="客户名称（可稍后填写）"><input className="field" value={name} maxLength={100} onChange={(event) => setName(event.target.value)} /></Field>
             <Field label="聊天原文"><textarea className="field" value={transcript} maxLength={32_000} rows={5} required

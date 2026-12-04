@@ -40,8 +40,13 @@ export function inboxSnapshot() {
   return { entries: [...active, ...history].map(summarize), customers: choices };
 }
 
-export function stageInboxChat(transcript: string, source: InboxSource, name?: string, filename?: string) {
-  const parsed = parseInboxTranscript(transcript, filename);
+export function stageInboxChat(transcript: string, source: InboxSource, options: {
+  name?: string;
+  filename?: string;
+  attachmentPaths?: ReadonlySet<string>;
+} = {}) {
+  const { name, filename, attachmentPaths } = options;
+  const parsed = parseInboxTranscript(transcript, filename, attachmentPaths);
   const fingerprint = digest(JSON.stringify([source, parsed.rows]));
   return getDatabase().transaction((tx) => {
     const existing = tx.select().from(inboxChats).where(eq(inboxChats.fingerprint, fingerprint)).get();
