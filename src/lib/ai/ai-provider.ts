@@ -1,10 +1,12 @@
 import type { AiConfig, GenerationInput, VariantDraft, VariantType } from "../contracts"
+import type { CustomerAnalysisInput } from "./prompts/customer-analysis"
+import type { CustomerAnalysisDraft } from "./schemas/customer-analysis"
 import type { VisionObservation } from "./schemas/content-generation"
 
 export type AiUsage = {
   provider: string
   model: string
-  task: "vision" | "generation" | "health"
+  task: "vision" | "generation" | "health" | "customer_analysis"
   inputTokens: number | null
   cachedInputTokens: number | null
   outputTokens: number | null
@@ -25,5 +27,6 @@ export interface AiProvider {
     types: VariantType[],
     onUsage: UsageSink,
   ): Promise<VariantDraft[]>
+  analyzeCustomer(input: CustomerAnalysisInput, onUsage: UsageSink): Promise<CustomerAnalysisDraft>
   test(onUsage: UsageSink): Promise<void>
 }

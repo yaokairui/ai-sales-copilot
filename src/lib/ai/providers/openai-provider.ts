@@ -6,6 +6,8 @@ import { AppError } from "../../errors"
 import type { PriceTable } from "../ai-factory"
 import type { AiProvider, AiUsage, UsageSink } from "../ai-provider"
 import { generationInstructions, generationMessage, imageInstructions } from "../prompts/content-generation"
+import { customerAnalysisInstructions } from "../prompts/customer-analysis"
+import { customerAnalysisResponseSchema, parseCustomerAnalysis } from "../schemas/customer-analysis"
 import { draftsResponseSchema, parseDrafts, parseObservations, visionResponseSchema } from "../schemas/content-generation"
 
 type Options = {
@@ -176,6 +178,16 @@ export function createResponsesProvider({ config, key, baseURL, provider, prices
         maxTokens: types.length === 1 ? 850 : 2200,
         schema: { name: "marketing_drafts", definition: draftsResponseSchema },
       }, (value) => parseDrafts(value, types), onUsage)
+    },
+    analyzeCustomer(input, onUsage) {
+      return run({
+        task: "customer_analysis",
+        model: config.model,
+        input: JSON.stringify(input),
+        instructions: customerAnalysisInstructions,
+        maxTokens: 2500,
+        schema: { name: "customer_analysis", definition: customerAnalysisResponseSchema },
+      }, parseCustomerAnalysis, onUsage)
     },
     async test(onUsage) {
       if (config.model !== config.visionModel) {

@@ -1,6 +1,8 @@
 import { randomInt } from "node:crypto"
 import type { AiConfig, GenerationInput, VariantDraft, VariantType } from "../../contracts"
 import { exampleInput } from "../../example"
+import { addBusinessDays } from "../../customer/time"
+import { declinedPurchase, supportsPurchase } from "../../customer/signals"
 import type { AiProvider } from "../ai-provider"
 
 function sample(choices: readonly string[]) {
@@ -99,6 +101,35 @@ export function createMockProvider(config: AiConfig): AiProvider {
         ...drafts[variantType],
         complianceNotes: demo ? "虚构示例产品。风味、规格和产地仅用于演示。" : "演示模板。对外发布前请补充并核实商品信息。",
       }))
+    },
+    async analyzeCustomer(input) {
+      const interactions = [...input.recent, ...input.olderHighlights].filter((entry) => entry.kind !== "sales");
+      const reply = interactions.find((entry) => entry.kind === "customer" && (declinedPurchase(entry.body) || supportsPurchase(entry.body)));
+      const declined = reply ? declinedPurchase(reply.body) : false;
+      const interest = reply && supportsPurchase(reply.body) ? reply : undefined;
+      const volume = Boolean(interest && /\d+\s*(?:件|台|套|箱|吨|支|个)|采购计划|预算/.test(interest.body));
+      const source = interest ?? (declined ? reply : interactions[0]);
+      const dateHint = interest?.dateHints.find((entry) => entry.date >= input.today);
+      const canSuggest = !input.profile.contactBlocked && (input.purpose === "wake_up" || Boolean(interactions.length));
+      return {
+        customerNeeds: interest ? [`客户提到「${interest.body.slice(0, 140)}」`] : [],
+        purchaseIntentLevel: declined ? "low" : interest ? "medium" : "unknown",
+        purchaseIntentScore: declined ? 20 : interest ? 63 : null,
+        purchaseStage: declined ? "paused" : interest ? "evaluating" : "unknown",
+        customerValueLevel: volume ? "medium" : "unknown",
+        valueAssessmentType: volume ? "potential" : "insufficient_data",
+        valueEvidence: volume && interest ? [interest.body.slice(0, 140)] : [],
+        mainConcerns: declined ? ["客户近期表达了暂停或拒绝采购的意愿。"] : [],
+        recommendedCalendarDate: canSuggest ? dateHint?.date ?? addBusinessDays(input.today, declined ? 14 : 2) : null,
+        dateEvidenceId: canSuggest && dateHint && interest ? interest.id : null,
+        dateExpression: canSuggest && dateHint ? dateHint.expression : null,
+        followUpReason: input.profile.contactBlocked ? "尊重客户的联系限制。" : declined ? "客户暂时无需求，降低联系频率。" : input.purpose === "wake_up" ? "回顾最后一次有效互动，确认计划是否有更新。" : "依据最近一轮有效沟通确认下一步。",
+        recommendedAction: canSuggest ? "由销售核对沟通记录并确认跟进日期。" : "补充资料或核对客户的联系状态。",
+        suggestedMessage: canSuggest ? "您好，想确认之前聊到的安排现在是否还有需要我协助的地方？如果暂时不需要，等您方便时再联系就好。" : "",
+        confidenceScore: source ? 55 : 12,
+        evidenceMessageIds: source ? [source.id] : [],
+        dataLimitations: ["Mock 演示分析。", "无真实订单数据。", ...(!source ? ["缺少客户回复或有效互动。"] : [])],
+      };
     },
     async test() {
       // The application reports mock mode separately. No upstream request is sent.

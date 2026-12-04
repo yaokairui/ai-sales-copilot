@@ -1,5 +1,6 @@
 import { z } from "zod"
 import type { AiConfig } from "../contracts"
+import { isPublicDemo } from "../customer/app-mode"
 import { AppError } from "../errors"
 import type { AiProvider } from "./ai-provider"
 import { createMockProvider } from "./providers/mock-provider"
@@ -62,6 +63,9 @@ function getAiOptions() {
     mode: "unconfigured",
   }
 
+  if (isPublicDemo()) {
+    return { config: { ...config, mode: "mock" as const, keyConfigured: false }, provider, baseURL }
+  }
   if (!provider) {
     config.issue = "服务端 AI_PROVIDER 必须配置为 deepseek 或 openai。"
   } else if (!key && process.env.AI_MOCK_ENABLED === "1") {

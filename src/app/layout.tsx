@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Shell } from "@/components/shell";
+import { isPublicDemo } from "@/lib/customer/app-mode";
 import "./globals.css";
+import "./customer.css";
 
 export const metadata: Metadata = {
   title: { default: "AI Sales Copilot", template: "%s · AI Sales Copilot" },
@@ -9,5 +11,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
-  return <html lang="zh-CN"><body><Shell>{children}</Shell></body></html>;
+  return <html lang="zh-CN"><body><Shell demo={isPublicDemo()}>{children}</Shell></body></html>;
 }

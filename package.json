@@ -1,6 +1,6 @@
 {
   "name": "ai-sales-copilot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "packageManager": "pnpm@11.24.0",
   "engines": {
@@ -20,14 +20,18 @@
   "dependencies": {
     "@next/env": "16.5.0",
     "better-sqlite3": "13.2.0",
+    "csv-parse": "^7.0.3",
     "drizzle-orm": "0.45.4",
     "lucide-react": "^1.85.0",
     "next": "16.5.0",
     "openai": "7.68.0",
+    "parse5": "^8.1.1",
     "radix-ui": "^1.8.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "sharp": "^0.35.6",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "yauzl": "^3.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -37,6 +41,7 @@
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@types/yauzl": "^3.4.0",
     "drizzle-kit": "0.31.11",
     "eslint": "^9.39.4",
     "eslint-config-next": "16.5.0",

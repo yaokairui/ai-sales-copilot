@@ -1,9 +1,11 @@
 import { join, resolve } from "node:path";
+import { isPublicDemo } from "../customer/app-mode";
 
 const STORAGE_KEY = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.webp$/;
 
 export function dataDirectory() {
-  return resolve(/* turbopackIgnore: true */ process.env.DATA_DIR?.trim() || "data");
+  const directory = resolve(/* turbopackIgnore: true */ process.env.DATA_DIR?.trim() || "data");
+  return isPublicDemo() ? join(directory, "public-demo") : directory;
 }
 
 export function databaseFile() {

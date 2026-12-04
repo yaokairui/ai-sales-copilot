@@ -101,3 +101,5 @@ export const aiUsage = sqliteTable("ai_usage", {
   index("ai_usage_generation").on(table.generationId),
   index("ai_usage_recent").on(table.createdAt),
 ]);
+
+export * from "./customer-schema";
