@@ -72,6 +72,8 @@ curl -sS 'http://127.0.0.1:3000/api/inbox' \
 
 四个组合目前均没有销售助手直接分享的实机回执。本机已核对安装版本。上游实际消息时间、账号标识、会话标识、原始发言方向均须从测试分享包核实。
 
+macOS 已用受控 AppKit 分享宿主和虚构 ZIP 验证系统分享扩展。两次选择同一归档时，工作台离线保留待投递文件，工作台重新可用后重试只有一份待确认聊天。该结果验证接收链路，微信及企微宿主仍在验证范围内。[macOS 构建说明](../desktop/macos/README.md)
+
 本机 HTTP 验证已使用本页 CSV 样例，覆盖入箱、原文和时间保留、重复投递及缺时间报错。WeChatBridge 公开的合成归档还包含只写为 `images/photo.png` 的附件引用。ZIP 直接交给本机解析后可以核对附件条目并跳过这类引用。单个 TXT 文件缺少归档清单，未标记的路径仍需在收件箱里由用户核对。[开源合成归档用例](https://github.com/freestylefly/WeChatBridge/blob/e1e9b6a606db8e88814bb8a7a56639eef38b2ca3/macos/Tests/WeChatBridgeCoreTests/WeChatNativeArchiveTests.swift)
 
 ## 验收步骤
