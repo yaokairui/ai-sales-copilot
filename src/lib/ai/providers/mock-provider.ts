@@ -109,8 +109,8 @@ export function createMockProvider(config: AiConfig): AiProvider {
       const interest = reply && supportsPurchase(reply.body) ? reply : undefined;
       const volume = Boolean(interest && /\d+\s*(?:件|台|套|箱|吨|支|个)|采购计划|预算/.test(interest.body));
       const source = interest ?? (declined ? reply : interactions[0]);
-      const dateHint = interest?.dateHints.find((entry) => entry.date >= input.today);
-      const canSuggest = !input.profile.contactBlocked && (input.purpose === "wake_up" || Boolean(interactions.length));
+      const dateHint = interest?.dateHints.find((entry) => entry.date >= input.today) ?? (input.selectedChat ? interest?.dateHints[0] : undefined);
+      const canSuggest = !input.profile.contactBlocked && (input.purpose === "wake_up" || (input.selectedChat ? Boolean(interest) : Boolean(interactions.length)));
       return {
         customerNeeds: interest ? [`客户提到「${interest.body.slice(0, 140)}」`] : [],
         purchaseIntentLevel: declined ? "low" : interest ? "medium" : "unknown",

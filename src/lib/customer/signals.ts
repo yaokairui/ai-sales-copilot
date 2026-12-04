@@ -6,6 +6,11 @@ export function declinedPurchase(body: string) {
   return /(?:暂时|目前|现在|近期|已经|今年)?(?:不考虑|不需要|不打算|不计划|不会|先不|不想|暂不|不再|不用|暂缓|不)(?:再)?(?:采购|购买|买|下单|进货|订购|续订|合作)|(?:暂时|目前|近期)(?:先)?不需要(?:了|[。！!，,]|$)|不买了|不采购了|取消采购|项目取消|(?:暂时|目前|现在)?(?:暂无需求|没有需求|没需求|无采购需求)|no longer interested|not interested/iu.test(body);
 }
 
+export function canceledFollowUp(body: string) {
+  return declinedPurchase(body)
+    || /(?:不用|不必|不需要|别|停止)(?:再)?(?:发|准备|寄)(?:给我)?[^。！？\n]{0,12}(?:报价|样品|合同)|(?:取消|撤回)(?:了)?(?:上次|之前|原来|原定)?(?:的)?(?:报价|预约|拜访|样品|跟进)/u.test(body);
+}
+
 export function supportsPurchase(body: string) {
   return !declinedPurchase(body) && /采购|询价|报价|订购|下单|样品|交货|起订|预算|订货|进货|订单|purchase|pricing|quotation|order/iu.test(body);
 }

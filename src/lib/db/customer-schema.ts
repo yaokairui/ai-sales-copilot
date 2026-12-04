@@ -1,6 +1,7 @@
 import { blob, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { CustomerStatus, ImportKind, Priority, TaskStatus } from "../customer/contracts";
 import type { CustomerAnalysis } from "../ai/schemas/customer-analysis";
+import type { InboxLine, InboxSource } from "../customer/inbox";
 
 export const customers = sqliteTable("customers", {
   id: text().primaryKey(),
@@ -114,6 +115,25 @@ export const customerInsights = sqliteTable("customer_insights", {
 }, (table) => [
   uniqueIndex("customer_insights_input").on(table.customerId, table.purpose, table.inputHash),
   index("customer_insights_recent").on(table.customerId, table.createdAt, table.id),
+]);
+
+export const inboxChats = sqliteTable("inbox_chats", {
+  id: text().primaryKey(),
+  source: text().$type<InboxSource>().notNull(),
+  filename: text(),
+  name: text(),
+  rows: text({ mode: "json" }).$type<InboxLine[]>().notNull(),
+  fingerprint: text().notNull(),
+  status: text().$type<"preview" | "queued" | "running" | "analyzed" | "failed" | "duplicate" | "blocked">().notNull(),
+  customerId: text("customer_id").references(() => customers.id),
+  skippedCount: integer("skipped_count").notNull(),
+  error: text(),
+  createdAt: text("created_at").notNull(),
+  startedAt: text("started_at"),
+  runToken: text("run_token"),
+}, (table) => [
+  uniqueIndex("inbox_chats_fingerprint").on(table.fingerprint),
+  index("inbox_chats_queue").on(table.status, table.createdAt),
 ]);
 
 export const followupTasks = sqliteTable("followup_tasks", {

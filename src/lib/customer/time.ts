@@ -40,7 +40,7 @@ export function resolveTimeExpressions(body: string, occurredAt: string) {
   const [year, month] = base.split("-").map(Number);
   const weekday = new Date(base).getUTCDay() || 7;
   const nextMonth = new Date(Date.UTC(year, month, 1));
-  const pattern = /(?:(\d{4})[年/-])?(\d{1,2})[月/-](\d{1,2})(?:日|号)?(?!\d)|下个?月(?:月底|底|\d{1,2}(?:日|号))?|下周(?:[一二三四五六日天])?|月底|三天后|3天后|后天|明天/g;
+  const pattern = /(?:(\d{4})\s*[年/-]\s*)?(\d{1,2})\s*[月/-]\s*(\d{1,2})(?:\s*[日号])?(?!\d)|下个?月(?:月底|底|\d{1,2}(?:日|号))?|下周(?:[一二三四五六日天])?|月底|三天后|3天后|后天|明天/g;
   return [...body.matchAll(pattern)].slice(0, 8).flatMap(([expression, specifiedYear, numericMonth, day]) => {
     let date: string | undefined;
     let approximate = false;

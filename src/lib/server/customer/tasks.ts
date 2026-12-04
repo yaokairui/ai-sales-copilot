@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, gt, lt, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, type SQL } from "drizzle-orm";
 import type { z } from "zod";
 import { getDatabase, type Transaction } from "../../db";
 import { customerInsights, customers, followupTasks } from "../../db/schema";
@@ -12,7 +12,14 @@ export function findInsightTask(db: Transaction | ReturnType<typeof getDatabase>
   return db.select().from(followupTasks).where(eq(followupTasks.sourceKey, `insight:${insightId}`)).get() ?? null;
 }
 
-export function createProposedTask(tx: Transaction, customer: Customer, insight: Insight) {
+export function dismissCanceledProposals(tx: Transaction, customerId: string) {
+  const followUps = tx.select({ id: customerInsights.id }).from(customerInsights)
+    .where(and(eq(customerInsights.customerId, customerId), eq(customerInsights.purpose, "follow_up")));
+  tx.update(followupTasks).set({ status: "ignored", updatedAt: timeAfter() })
+    .where(and(eq(followupTasks.status, "proposed"), inArray(followupTasks.insightId, followUps))).run();
+}
+
+export function createProposedTask(tx: Transaction, customer: Customer, insight: Insight, selectedChat = false) {
   const sourceKey = `insight:${insight.id}`;
   const existing = findInsightTask(tx, insight.id);
   if (existing) return existing;
@@ -21,11 +28,30 @@ export function createProposedTask(tx: Transaction, customer: Customer, insight:
   const now = timeAfter();
   const priority = analysis.purchaseIntentLevel === "high" && analysis.confidenceScore >= 60
     ? "high" : analysis.purchaseIntentLevel === "medium" ? "medium" : "low";
-  const task = tx.insert(followupTasks).values({
-    id: randomUUID(), customerId: customer.id, insightId: insight.id, sourceKey, status: "proposed",
-    title: insight.purpose === "wake_up" ? "唤醒客户" : "跟进采购进展",
+  const fields = {
+    insightId: insight.id, sourceKey,
+    title: insight.purpose === "wake_up" ? "唤醒客户"
+      : analysis.followUpReason.startsWith("核实历史约定") ? "核实历史约定" : "跟进采购进展",
     dueDate: shanghaiDate(analysis.recommendedFollowUpAt), priority, reason: analysis.followUpReason,
-    suggestedMessage: analysis.suggestedMessage, createdAt: now, updatedAt: now,
+    suggestedMessage: analysis.suggestedMessage,
+  } as const;
+  if (selectedChat) {
+    const evidence = analysis.followUpDateBasis?.evidenceId;
+    const rows = tx.select({ task: followupTasks, analysis: customerInsights.analysis }).from(followupTasks)
+      .innerJoin(customerInsights, eq(followupTasks.insightId, customerInsights.id))
+      .where(and(eq(followupTasks.customerId, customer.id), eq(customerInsights.purpose, "follow_up")))
+      .orderBy(desc(followupTasks.updatedAt)).all();
+    const related = rows.find((row) => evidence
+      ? row.analysis.followUpDateBasis?.evidenceId === evidence
+      : row.task.reason === fields.reason && analysis.evidenceMessageIds.some((id) => row.analysis.evidenceMessageIds.includes(id)));
+    if (related) {
+      if (related.task.status !== "proposed") return related.task;
+      return tx.update(followupTasks).set({ ...fields, updatedAt: timeAfter(related.task.updatedAt) })
+        .where(eq(followupTasks.id, related.task.id)).returning().get();
+    }
+  }
+  const task = tx.insert(followupTasks).values({
+    ...fields, id: randomUUID(), customerId: customer.id, status: "proposed", createdAt: now, updatedAt: now,
   }).returning().get();
   addActivity(tx, customer.id, "task", "生成 AI 跟进建议");
   return task;

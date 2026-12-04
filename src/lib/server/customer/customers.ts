@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDatabase, type Transaction } from "../../db";
 import { appSettings, conversations, customerActivities, customerExternalIds, customerInsights, customers, followupTasks, messages } from "../../db/schema";
 import type { communicationInput, customerCreate, customerPatch, dormantFilter, listFilter, CustomerInput } from "../../customer/contracts";
+import { inboxChatSource, inboxSources } from "../../customer/inbox";
 import { shanghaiDate, daysBetween } from "../../customer/time";
 import { refusesContact } from "../../customer/signals";
 import { AppError } from "../../errors";
@@ -101,11 +102,11 @@ function latest(current: string | null, candidate?: string) {
   return candidate && (!current || candidate > current) ? candidate : current;
 }
 
-function updateInteraction(db: Store, customerId: string, at: string, type: "customer" | "sales" | "activity" | "none", optedOut: boolean) {
+function updateInteraction(db: Store, customerId: string, at: string, type: "customer" | "sales" | "activity" | "none", optedOut: boolean, partialHistory = false) {
   const current = requireCustomer(customerId, db);
   const lastMessageAt = latest(current.lastMessageAt, type === "customer" || type === "sales" ? at : undefined);
   const lastCustomerMessageAt = latest(current.lastCustomerMessageAt, type === "customer" ? at : undefined);
-  const lastMeaningfulInteractionAt = latest(current.lastMeaningfulInteractionAt, type === "customer" || type === "activity" ? at : undefined);
+  const lastMeaningfulInteractionAt = latest(current.lastMeaningfulInteractionAt, !partialHistory && (type === "customer" || type === "activity") ? at : undefined);
   const status = optedOut && canContact(current) ? "do_not_contact" : current.status;
   db.update(customers).set({
     lastMessageAt, lastCustomerMessageAt, lastMeaningfulInteractionAt, status,
@@ -127,7 +128,7 @@ export function findDuplicateMessage(db: Store, customerId: string, source: stri
   return externalMatch ?? db.select().from(messages).where(eq(messages.fingerprint, messageFingerprint(customerId, message))).get();
 }
 
-export function addMessage(db: Store, customerId: string, source: string, message: MessageData) {
+export function addMessage(db: Store, customerId: string, source: string, message: MessageData, partialHistory = false) {
   const now = timeAfter();
   db.insert(conversations).values({ id: randomUUID(), customerId, source, createdAt: now }).onConflictDoNothing().run();
   const conversation = db.select({ id: conversations.id }).from(conversations)
@@ -136,7 +137,7 @@ export function addMessage(db: Store, customerId: string, source: string, messag
     ...message, id: randomUUID(), conversationId: conversation.id, customerId, source,
     fingerprint: messageFingerprint(customerId, message), createdAt: now,
   }).onConflictDoNothing().returning().get();
-  if (saved) updateInteraction(db, customerId, message.occurredAt, message.sender, message.sender === "customer" && refusesContact(message.body));
+  if (saved) updateInteraction(db, customerId, message.occurredAt, message.sender, message.sender === "customer" && refusesContact(message.body), partialHistory);
   return saved;
 }
 
@@ -197,13 +198,17 @@ export function listCustomers(filter: z.infer<typeof listFilter>) {
 const activityKinds = ["phone", "visit", "other"] as const;
 const auditKinds = ["created", "updated", "archived", "analyzed", "task"] as const;
 
-export function customerDetail(id: string) {
+export function customerDetail(id: string, insightId?: string) {
   const db = getDatabase();
   const customer = requireCustomer(id, db);
-  const insight = latestInsight(id, undefined, db);
+  const insight = insightId ? db.select().from(customerInsights)
+    .where(and(eq(customerInsights.id, insightId), eq(customerInsights.customerId, id))).get() : latestInsight(id, undefined, db);
+  if (insightId && !insight) throw new AppError(404, "INSIGHT_NOT_FOUND", "找不到该客户的分析结果。");
   const evidenceIds = insight?.analysis.evidenceMessageIds ?? [];
+  const selectedRange = db.select({ firstAt: sql<string | null>`min(${messages.occurredAt})`, lastAt: sql<string | null>`max(${messages.occurredAt})` })
+    .from(messages).where(and(eq(messages.customerId, id), inArray(messages.source, inboxSources.map(inboxChatSource)))).get();
   return {
-    customer, insight: insight ?? null,
+    customer, insight: insight ?? null, selectedRange: selectedRange?.firstAt ? selectedRange : null,
     externalIds: db.select().from(customerExternalIds).where(eq(customerExternalIds.customerId, id)).all(),
     activities: db.select().from(customerActivities).where(and(eq(customerActivities.customerId, id),
       inArray(customerActivities.kind, auditKinds))).orderBy(desc(customerActivities.occurredAt)).limit(30).all(),
@@ -239,9 +244,14 @@ export function dormantCustomers(filter: z.infer<typeof dormantFilter>) {
   const today = shanghaiDate();
   const rank = { high: 3, medium: 2, low: 1, unknown: 0 };
   const eligible = listCustomersWithInsight(db).filter(({ customer }) => canContact(customer));
-  const missing = eligible.filter(({ customer }) => !customer.lastMeaningfulInteractionAt).map(({ customer }) => customer);
+  const partial = new Map(db.select({ id: messages.customerId, latest: sql<string>`max(${messages.occurredAt})` }).from(messages)
+    .where(inArray(messages.source, inboxSources.map(inboxChatSource))).groupBy(messages.customerId).all()
+    .map((row) => [row.id, row.latest]));
+  const known = (customer: Customer) => customer.lastMeaningfulInteractionAt
+    && (partial.get(customer.id) ?? "") <= customer.lastMeaningfulInteractionAt;
+  const missing = eligible.filter(({ customer }) => !known(customer)).map(({ customer }) => customer);
   const items = eligible.flatMap(({ customer, insight }) => {
-    if (!customer.lastMeaningfulInteractionAt) return [];
+    if (!customer.lastMeaningfulInteractionAt || !known(customer)) return [];
     const days = daysBetween(today, shanghaiDate(customer.lastMeaningfulInteractionAt));
     const intent = insight?.analysis.purchaseIntentLevel ?? "unknown";
     if (days < threshold || filter.intent !== "all" && intent !== filter.intent) return [];
@@ -265,8 +275,6 @@ export function customerSummary() {
     dueToday: count(and(eq(followupTasks.status, "pending"), eq(followupTasks.dueDate, today))),
     overdue: count(and(eq(followupTasks.status, "pending"), lt(followupTasks.dueDate, today))),
     dormant: dormant.items.length,
-    missingInteraction: db.select({ count: sql<number>`count(*)` }).from(customers)
-      .where(and(isNull(customers.lastMeaningfulInteractionAt), isNull(customers.contactRefusedAt),
-        inArray(customers.status, ["active", "paused"]))).get()!.count,
+    missingInteraction: dormant.missing.length,
   };
 }

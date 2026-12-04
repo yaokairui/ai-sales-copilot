@@ -3,14 +3,14 @@ import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import { getAiProvider } from "../../ai";
 import type { AnalysisEvidence, CustomerAnalysisInput } from "../../ai/prompts/customer-analysis";
 import { customerAnalysis, type CustomerAnalysisDraft } from "../../ai/schemas/customer-analysis";
-import { declinedPurchase, supportsHighIntent, supportsPurchase } from "../../customer/signals";
+import { canceledFollowUp, declinedPurchase, supportsHighIntent, supportsPurchase } from "../../customer/signals";
 import { parseCommunicationTime, resolveTimeExpressions, shanghaiDate } from "../../customer/time";
 import { getDatabase } from "../../db";
 import { customerActivities, customerInsights, messages } from "../../db/schema";
 import { AppError } from "../../errors";
 import { recordUsage } from "../generations";
 import { addActivity, canContact, digest, latestInsight, requireCustomer, timeAfter, type Insight } from "./customers";
-import { createProposedTask, findInsightTask } from "./tasks";
+import { createProposedTask, dismissCanceledProposals, findInsightTask } from "./tasks";
 
 const analysisRequests = new Map<string, Promise<Awaited<ReturnType<typeof performAnalysis>>>>();
 
@@ -19,7 +19,7 @@ function suppressContactDetails(text: string) {
     .replace(/(?<!\d)(?:\+?86[ -]?)?1[3-9]\d{9}(?!\d)/g, "[手机号]");
 }
 
-function inputFor(customer: ReturnType<typeof requireCustomer>, purpose: Insight["purpose"]) {
+function inputFor(customer: ReturnType<typeof requireCustomer>, purpose: Insight["purpose"], selectedChat: boolean) {
   const db = getDatabase();
   const recent = db.select().from(messages).where(eq(messages.customerId, customer.id))
     .orderBy(desc(messages.occurredAt), desc(messages.id)).limit(101).all();
@@ -56,6 +56,7 @@ function inputFor(customer: ReturnType<typeof requireCustomer>, purpose: Insight
     recent: recentEvidence, olderHighlights,
     previous: historical ? { date: historical.createdAt, intent: historical.analysis.purchaseIntentLevel, stage: historical.analysis.purchaseStage } : null,
     contextLimited: recent.length > 100 || activities.length === 20 || recent.some((value) => value.body.length > 205),
+    ...(selectedChat && { selectedChat: true }),
   } satisfies CustomerAnalysisInput;
 }
 
@@ -71,6 +72,7 @@ function normalize(draft: CustomerAnalysisDraft, input: CustomerAnalysisInput) {
   const limitations = [
     ...(!firstParty.length ? ["缺少客户回复或有效沟通，无法判断采购意向。"] : firstParty.length < 3 ? ["有效沟通较少，建议结合原始记录复核。"] : []),
     ...(input.contextLimited ? ["本次分析使用有限的近期记录与历史摘录。"] : []),
+    ...(input.selectedChat ? ["选取的聊天范围可能不完整，需核对后来是否有进展。"] : []),
     "未接入订单数据，不能确认实际成交额或历史采购额。",
   ];
   const currentHint = hint && hint.date >= input.today ? hint : undefined;
@@ -81,7 +83,12 @@ function normalize(draft: CustomerAnalysisDraft, input: CustomerAnalysisInput) {
   const evidenceMessageIds = [...new Set(core.evidenceMessageIds.filter((id) => allowed.has(id)))];
   if (hint && dateEvidence && !evidenceMessageIds.includes(dateEvidence.id)) evidenceMessageIds.unshift(dateEvidence.id);
   if (declined && stance && !evidenceMessageIds.includes(stance.id)) evidenceMessageIds.unshift(stance.id);
+  const canceled = input.selectedChat ? latestCancellation(input) : undefined;
+  if (canceled && !evidenceMessageIds.includes(canceled.id)) evidenceMessageIds.unshift(canceled.id);
   const backed = evidenceMessageIds.length > 0;
+  const historicPromise = input.selectedChat && hint && !currentHint;
+  if (input.selectedChat && (!backed || canceled)) date = null;
+  if (historicPromise && date && !input.profile.contactBlocked && backed) date = input.today;
   const hasPurchaseEvidence = firstParty.some((entry) => evidenceMessageIds.includes(entry.id) && supportsHighIntent(entry.body));
   const intent = declined ? "low" : !backed ? "unknown" :
     core.purchaseIntentLevel === "high" && !hasPurchaseEvidence ? "unknown" : core.purchaseIntentLevel;
@@ -112,10 +119,25 @@ function normalize(draft: CustomerAnalysisDraft, input: CustomerAnalysisInput) {
     recommendedFollowUpAt: date ? parseCommunicationTime(date + "T09:00") ?? null : null,
     followUpDateBasis: basis,
     ...(!date && { suggestedMessage: "" }),
+    ...(historicPromise && date && {
+      followUpReason: `核实历史约定是否已完成。原约定日期为 ${hint.date}。`,
+      recommendedAction: "先核实执行情况，再决定是否联系客户。",
+      suggestedMessage: "",
+    }),
+    ...(canceled && {
+      followUpReason: "客户最新的相关回复取消或暂缓了这项沟通。",
+      recommendedAction: "查看原话，等待客户更新需求。",
+    }),
     ...(input.profile.contactBlocked && { followUpReason: "客户已限制联系。", recommendedAction: "尊重客户的联系意愿。" }),
     ...(!firstParty.length && !input.profile.contactBlocked && { followUpReason: "缺少有效互动。", recommendedAction: "补充有效沟通后重新分析。" }),
     dataLimitations: [...new Set([...limitations, ...core.dataLimitations])].slice(0, 8),
   });
+}
+
+function latestCancellation(input: CustomerAnalysisInput) {
+  const latest = input.recent.find((entry) => entry.kind === "customer"
+    && (canceledFollowUp(entry.body) || supportsPurchase(entry.body)));
+  return latest && canceledFollowUp(latest.body) ? latest : undefined;
 }
 
 async function performAnalysis(customer: ReturnType<typeof requireCustomer>, input: CustomerAnalysisInput,
@@ -135,24 +157,27 @@ async function performAnalysis(customer: ReturnType<typeof requireCustomer>, inp
     }).onConflictDoNothing().returning().get();
     const result = insight ?? tx.select().from(customerInsights).where(and(eq(customerInsights.customerId, customer.id),
       eq(customerInsights.purpose, input.purpose), eq(customerInsights.inputHash, hash))).get()!;
-    if (insight) addActivity(tx, customer.id, "analyzed", input.purpose === "wake_up" ? "生成 AI 唤醒分析" : "生成 AI 客户分析");
+    if (insight) {
+      addActivity(tx, customer.id, "analyzed", input.purpose === "wake_up" ? "生成 AI 唤醒分析" : "生成 AI 客户分析");
+      if (input.selectedChat && latestCancellation(input)) dismissCanceledProposals(tx, customer.id);
+    }
     return { insight: result, task: result.purpose === "follow_up"
-      ? createProposedTask(tx, fresh, result) : findInsightTask(tx, result.id) };
+      ? createProposedTask(tx, fresh, result, input.selectedChat) : findInsightTask(tx, result.id) };
   }, { behavior: "immediate" });
 }
 
-export async function analyzeCustomer(id: string, purpose: Insight["purpose"]) {
+export async function analyzeCustomer(id: string, purpose: Insight["purpose"], selectedChat = false) {
   const customer = requireCustomer(id);
-  const input = inputFor(customer, purpose);
+  const input = inputFor(customer, purpose, selectedChat);
   const provider = getAiProvider();
   const hash = digest(JSON.stringify([2, provider.config.mode, provider.config.provider, provider.config.model, provider.visionCacheKey,
-    input.profile, input.recent, input.olderHighlights]));
+    input.profile, input.recent, input.olderHighlights, ...(selectedChat ? ["selected-chat"] : [])]));
   const db = getDatabase();
   const saved = db.select().from(customerInsights).where(and(eq(customerInsights.customerId, id),
     eq(customerInsights.purpose, purpose), eq(customerInsights.inputHash, hash))).get();
   if (saved) {
     const task = saved.purpose === "follow_up"
-      ? db.transaction((tx) => createProposedTask(tx, requireCustomer(id, tx), saved), { behavior: "immediate" })
+      ? db.transaction((tx) => createProposedTask(tx, requireCustomer(id, tx), saved, selectedChat), { behavior: "immediate" })
       : findInsightTask(db, saved.id);
     return { insight: saved, task };
   }
