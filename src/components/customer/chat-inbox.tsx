@@ -6,7 +6,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { api, errorMessage, jsonRequest } from "@/lib/client-api";
 import type { AiConfig } from "@/lib/contracts";
-import { inboxSourceLabels, type InboxSource } from "@/lib/customer/inbox";
+import { inboxSourceLabels, inboxSources, type InboxSource } from "@/lib/customer/inbox";
 import { displayTime } from "@/lib/customer/presentation";
 import type { inboxSnapshot, stageInboxChat } from "@/lib/server/customer/inbox";
 import { CustomerFeedback, Field, ResourceState, useCustomerData, WorkspaceHeading } from "./shared";
@@ -15,6 +15,7 @@ import styles from "./chat-inbox.module.css";
 type Snapshot = ReturnType<typeof inboxSnapshot>;
 type Chat = Snapshot["entries"][number];
 type Decision = { sales: string | null | undefined; choice: string; name: string; excluded: number[] };
+type BatchSales = Partial<Record<InboxSource, string>>;
 const statuses = {
   preview: "待确认", queued: "排队中", running: "正在分析", analyzed: "分析完成", failed: "分析失败",
   duplicate: "重复记录", blocked: "客户限制联系",
@@ -22,15 +23,36 @@ const statuses = {
 const newCustomer = "new";
 const allCustomer = "__customer_only";
 
-function defaultDecision(chat: Chat, data: Snapshot): Decision {
-  const name = chat.suggestedName;
-  const sameName = name && (data.customers.some((customer) => customer.name === name)
-    || data.entries.some((other) => other.id !== chat.id && other.status === "preview" && other.suggestedName === name));
-  return {
-    sales: chat.hasSuggestedSalesSender ? chat.suggestedSalesSender : undefined,
-    choice: sameName ? "" : newCustomer,
-    name, excluded: [],
-  };
+function commonSenders(drafts: Chat[], source: InboxSource) {
+  const counts = new Map<string, number>();
+  for (const chat of drafts) {
+    if (chat.source !== source || chat.hasSuggestedSalesSender || chat.senders.length !== 2) continue;
+    for (const sender of chat.senders) counts.set(sender, (counts.get(sender) ?? 0) + 1);
+  }
+  return [...counts].filter(([, count]) => count > 1).map(([sender]) => sender);
+}
+
+function buildDecisions(drafts: Chat[], customers: Snapshot["customers"],
+  edits: Record<string, Partial<Decision>>, batchSales: BatchSales) {
+  const nameCounts = new Map<string, number>();
+  const namesInRoster = new Set(customers.map((customer) => customer.name));
+  const entries = drafts.map((chat) => {
+    const edit = edits[chat.id];
+    const commonSender = batchSales[chat.source];
+    const selected = commonSender && chat.senders.length === 2 && chat.senders.includes(commonSender) ? commonSender : undefined;
+    const sales = chat.hasSuggestedSalesSender ? chat.suggestedSalesSender
+      : edit && "sales" in edit ? edit.sales : selected;
+    const otherSender = sales !== undefined ? chat.senders.find((sender) => sender !== sales) : undefined;
+    const name = edit?.name ?? (chat.suggestedName || (otherSender && !/^(客户|对方|customer)$/iu.test(otherSender) ? otherSender : ""));
+    if (name) nameCounts.set(name.trim(), (nameCounts.get(name.trim()) ?? 0) + 1);
+    return { chat, sales, name, edit };
+  });
+  return entries.map(({ chat, sales, name, edit }) => ({
+    chat, decision: {
+      name, sales, excluded: edit?.excluded ?? [],
+      choice: edit?.choice ?? (namesInRoster.has(name.trim()) || (nameCounts.get(name.trim()) ?? 0) > 1 ? "" : newCustomer),
+    } satisfies Decision,
+  }));
 }
 
 function DraftCard({ chat, customers, decision, disabled, change, remove }: {
@@ -85,11 +107,14 @@ export function ChatInbox({ readOnly }: { readOnly: boolean }) {
   const [transcript, setTranscript] = useState("");
   const [name, setName] = useState("");
   const [edits, setEdits] = useState<Record<string, Partial<Decision>>>({});
+  const [batchSales, setBatchSales] = useState<BatchSales>({});
   const [busy, setBusy] = useState(false);
   const [remove, setRemove] = useState<Chat>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const drafts = data?.entries.filter((chat) => chat.status === "preview") ?? [];
+  const assignments = buildDecisions(drafts, data?.customers ?? [], edits, batchSales);
+  const batchOptions = inboxSources.map((value) => ({ value, senders: commonSenders(drafts, value) }));
   const processed = data?.entries.filter((chat) => chat.status !== "preview") ?? [];
   const running = processed.some((chat) => chat.status === "queued" || chat.status === "running");
   useEffect(() => {
@@ -98,14 +123,9 @@ export function ChatInbox({ readOnly }: { readOnly: boolean }) {
     return () => window.clearInterval(timer);
   }, [running, reload]);
 
-  function decisionFor(chat: Chat) {
-    return { ...defaultDecision(chat, data!), ...edits[chat.id] };
-  }
-  const ready = drafts.length > 0 && drafts.every((chat) => {
-    const choice = decisionFor(chat);
-    return choice.choice && choice.sales !== undefined && (choice.choice !== newCustomer || choice.name.trim())
-      && choice.excluded.length < chat.count;
-  });
+  const ready = assignments.length > 0 && assignments.every(({ chat, decision }) =>
+    decision.choice && decision.sales !== undefined && (decision.choice !== newCustomer || decision.name.trim())
+    && decision.excluded.length < chat.count);
 
   async function action(work: () => Promise<void>) {
     if (busy) return;
@@ -159,13 +179,14 @@ export function ChatInbox({ readOnly }: { readOnly: boolean }) {
     await action(async () => {
       await api("/api/inbox/confirm", jsonRequest("POST", {
         consent: true,
-        entries: drafts.map((chat) => {
-          const { choice, name, sales, excluded } = decisionFor(chat);
+        entries: assignments.map(({ chat, decision }) => {
+          const { choice, name, sales, excluded } = decision;
           return { id: chat.id, salesSender: sales, excluded, target: choice === newCustomer
             ? { action: "create", name } : { action: "link", customerId: choice } };
         }),
       }));
       setEdits({});
+      setBatchSales({});
       setNotice("已提交。分析将在后台完成，建议会出现在跟进首页。");
     });
   }
@@ -209,8 +230,19 @@ export function ChatInbox({ readOnly }: { readOnly: boolean }) {
       {data && <section className={`panel ${styles.panel}`} aria-labelledby="inbox-review">
         <div className="panel-heading"><span className="panel-icon"><Sparkles size={17} /></span><h2 id="inbox-review">待确认聊天</h2>
           <span className={styles.count}>{drafts.length}</span></div>
-        {drafts.length ? <><div className={styles.drafts}>
-          {drafts.map((chat) => <DraftCard key={chat.id} chat={chat} customers={data.customers} decision={decisionFor(chat)} disabled={busy}
+        {drafts.length ? <>
+          {batchOptions.some(({ senders }) => senders.length) && <div className={styles.batch}>
+            {batchOptions.filter(({ senders }) => senders.length).map(({ value, senders }) =>
+              <Field key={value} label={`统一填写${inboxSourceLabels[value]}里的销售昵称`}>
+                <select className="field" value={batchSales[value] ?? ""} disabled={busy}
+                  onChange={(event) => setBatchSales({ ...batchSales, [value]: event.target.value || undefined })}>
+                  <option value="">逐段填写</option>
+                  {senders.map((sender) => <option key={sender} value={sender}>{sender}</option>)}
+                </select>
+              </Field>)}
+          </div>}
+          <div className={styles.drafts}>
+          {assignments.map(({ chat, decision }) => <DraftCard key={chat.id} chat={chat} customers={data.customers} decision={decision} disabled={busy}
             change={(change) => setEdits((current) => ({ ...current, [chat.id]: { ...current[chat.id], ...change } }))} remove={() => setRemove(chat)} />)}
         </div><div className={styles.submit}>
           <div className={styles.consent}>
