@@ -76,7 +76,7 @@ macOS 已用受控 AppKit 分享宿主和虚构 ZIP 验证系统分享扩展。�
 
 三份虚构 ZIP 已通过同一个 macOS 系统分享面板分别入箱。工作台中一次指定共同的销售昵称，两位同名客户各自确认归属。点击一次提交后直接切到首页，逐条打开三份建议并核对对应原话。该验证使用本机 Mock 模型。
 
-Windows 接收组件已交叉编译，C# 投递核心与真实本机 HTTP 接口的离线重试和去重已验证。x64 与 ARM64 的未签名 MSIX 均通过微软 SDK 打包和解包校验。签名、安装及 Share Target 激活仍需 Windows 实机。[Windows 构建说明](../desktop/windows/README.md)
+Windows 接收组件已交叉编译，C# 投递核心与真实本机 HTTP 接口的离线重试和去重已验证。x64 与 ARM64 的常规包和 Windows 11 无签名测试包均通过微软 SDK 打包和解包校验。功能验收可在 Windows 11 测试机上使用管理员权限安装测试包，验证系统分享激活及微信和企微实际转发。正式分发使用受信签名。[Windows 构建说明](../desktop/windows/README.md)
 
 本机 HTTP 验证已使用本页 CSV 样例，覆盖入箱、原文和时间保留、重复投递及缺时间报错。WeChatBridge 公开的合成归档还包含只写为 `images/photo.png` 的附件引用。ZIP 直接交给本机解析后可以核对附件条目并跳过这类引用。单个 TXT 文件缺少归档清单，未标记的路径仍需在收件箱里由用户核对。[开源合成归档用例](https://github.com/freestylefly/WeChatBridge/blob/e1e9b6a606db8e88814bb8a7a56639eef38b2ca3/macos/Tests/WeChatBridgeCoreTests/WeChatNativeArchiveTests.swift)
 

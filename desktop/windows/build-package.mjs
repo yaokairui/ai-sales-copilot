@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import sharp from "sharp";
 
 const source = dirname(fileURLToPath(import.meta.url));
+const unsignedTestOid = "OID.2.25.311729368913984317654407730594956997722=1";
 
 function run(command, args, env = process.env) {
   return new Promise((resolve, reject) => {
@@ -27,6 +28,7 @@ async function build() {
     output: { type: "string" },
     arch: { type: "string", default: "x64" },
     publisher: { type: "string", default: "CN=AI Sales Copilot" },
+    "unsigned-test": { type: "boolean", default: false },
     dotnet: { type: "string", default: "dotnet" },
     packer: { type: "string", default: process.platform === "win32" ? "MakeAppx.exe" : "makemsix" },
   } });
@@ -53,9 +55,12 @@ async function build() {
     DOTNET_CLI_TELEMETRY_OPTOUT: "1",
   });
 
-  const manifest = (await readFile(join(source, "AppxManifest.xml"), "utf8"))
+  const unsignedTest = values["unsigned-test"];
+  const publisher = unsignedTest ? `${values.publisher.trim()}, ${unsignedTestOid}` : values.publisher.trim();
+  const manifestTemplate = await readFile(join(source, "AppxManifest.xml"), "utf8");
+  const manifest = (unsignedTest ? manifestTemplate.replaceAll("销售助手", "销售助手（测试）") : manifestTemplate)
     .replace('ProcessorArchitecture="x64"', `ProcessorArchitecture="${values.arch}"`)
-    .replace('Publisher="CN=AI Sales Copilot"', () => `Publisher="${escapePublisher(values.publisher)}"`);
+    .replace('Publisher="CN=AI Sales Copilot"', () => `Publisher="${escapePublisher(publisher)}"`);
   await writeFile(join(layout, "AppxManifest.xml"), manifest);
   const assets = join(layout, "Assets");
   await mkdir(assets);
@@ -64,7 +69,7 @@ async function build() {
     ["StoreLogo.png", 50], ["Square150x150Logo.png", 150], ["Square44x44Logo.png", 44],
   ].map(([filename, size]) => sharp(icon).resize(size, size).png().toFile(join(assets, filename))));
 
-  const packageFile = join(output, `SalesCopilotReceiver-${values.arch}.msix`);
+  const packageFile = join(output, `SalesCopilotReceiver${unsignedTest ? "-test" : ""}-${values.arch}.msix`);
   const flags = tool === "makeappx" ? ["/d", "/p"] : ["-d", "-p"];
   await run(values.packer, ["pack", flags[0], layout, flags[1], packageFile]);
   console.log(packageFile);
